@@ -28,6 +28,7 @@ export const ListTargetsOutputSchema = z.object({
       description: z.string(),
       risk_tier: RiskTierSchema,
       allowed_actions: z.array(z.string()),
+      proxy_supported: z.boolean(),
     }),
   ),
 });

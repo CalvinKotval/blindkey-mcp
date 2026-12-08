@@ -1,0 +1,179 @@
+version: "1.0"
+targets:
+  # ---------------------------------------------------------------------------
+  # 1. LOW RISK — Private Package Registry (Artifactory / npm) + Proxy
+  # ---------------------------------------------------------------------------
+  - target_id: artifactory-npm-registry
+    display_name: Internal Artifactory npm Registry
+    description: Private internal package registry for reading vetted dependencies and verifying package provenance.
+    category: package_registry
+    risk_tier: low
+    required_scopes:
+      - builder:packages:read
+    endpoint:
+      protocol: https
+      host: artifactory.eng.internal
+      port: 443
+      base_path: /artifactory/api/npm
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: sdlc/artifactory/readonly-token
+      expected_fields:
+        - api_token
+    proxy:
+      enabled: true
+      auth_injection:
+        type: bearer
+        field: api_token
+      allowed_methods:
+        - GET
+        - HEAD
+      allowed_path_prefixes:
+        - /artifactory/api/npm/
+      max_ttl_seconds: 300
+    allowed_actions:
+      - name: verify_package_provenance
+        description: Verify signature and internal build provenance for a versioned package.
+        handler: builders.verify_package_provenance
+        param_schema_id: builders.verify_package_provenance.v1
+        read_only: true
+      - name: list_internal_packages
+        description: List published packages under an internal npm scope.
+        handler: builders.list_internal_packages
+        param_schema_id: builders.list_internal_packages.v1
+        read_only: true
+
+  # ---------------------------------------------------------------------------
+  # 2. MEDIUM RISK — Staging Payments API + Ephemeral Secretless Proxy
+  # ---------------------------------------------------------------------------
+  - target_id: staging-payments-api
+    display_name: Staging Payments Integration API
+    description: Staging internal REST API for running integration tests without embedding API keys in code or env vars.
+    category: internal_api
+    risk_tier: medium
+    required_scopes:
+      - builder:staging:test
+    endpoint:
+      protocol: https
+      host: payments-stg.eng.internal
+      port: 443
+      base_path: /v1
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: sdlc/staging/payments-api-key
+      expected_fields:
+        - api_key
+    proxy:
+      enabled: true
+      auth_injection:
+        type: header
+        header_name: X-API-Key
+        field: api_key
+      allowed_methods:
+        - GET
+        - POST
+        - PUT
+        - DELETE
+      allowed_path_prefixes:
+        - /v1/
+      max_ttl_seconds: 300
+    allowed_actions:
+      - name: run_smoke_check
+        description: Execute a read-only smoke test suite against staging endpoints.
+        handler: builders.run_smoke_check
+        param_schema_id: builders.run_smoke_check.v1
+        read_only: true
+      - name: reset_test_sandbox
+        description: Reset synthetic fixture state for an isolated staging sandbox ID.
+        handler: builders.reset_test_sandbox
+        param_schema_id: builders.reset_test_sandbox.v1
+        read_only: false
+
+  # ---------------------------------------------------------------------------
+  # 3. MEDIUM RISK (with HIGH-risk action escalation) — Staging Ledger DB
+  # ---------------------------------------------------------------------------
+  - target_id: staging-ledger-db
+    display_name: Staging Ledger PostgreSQL
+    description: Staging application database using short-lived dynamic Vault database credentials.
+    category: database
+    risk_tier: medium
+    required_scopes:
+      - builder:staging:db
+    endpoint:
+      protocol: postgres
+      host: ledger-stg-pg.db.internal
+      port: 5432
+      tls_verify: true
+    secret_ref:
+      engine: database
+      mount: database
+      path: creds/sdlc-staging-ledger
+      expected_fields:
+        - username
+        - password
+      ttl_seconds: 120
+    allowed_actions:
+      - name: run_migration_dry_run
+        description: Validate a pending SQL migration plan without modifying schema or data.
+        handler: builders.run_migration_dry_run
+        param_schema_id: builders.run_migration_dry_run.v1
+        read_only: true
+      - name: apply_staging_migration
+        description: Apply a peer-reviewed schema migration to the staging ledger database.
+        handler: builders.apply_staging_migration
+        param_schema_id: builders.apply_staging_migration.v1
+        risk_override: high
+        read_only: false
+
+  # ---------------------------------------------------------------------------
+  # 4. HIGH RISK — Platform App Onboarding Control Plane + mTLS Proxy
+  # ---------------------------------------------------------------------------
+  - target_id: k8s-app-onboarding
+    display_name: Kubernetes Workload Identity & Secret Onboarding
+    description: High-risk platform control plane for binding new internal apps to Vault roles and ExternalSecrets (never issuing static keys).
+    category: platform_onboarding
+    risk_tier: high
+    required_scopes:
+      - builder:platform:onboard
+    endpoint:
+      protocol: https
+      host: platform-ctrl.eng.internal
+      port: 8443
+      base_path: /onboarding/v1
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: sdlc/platform/onboarding-mtls
+      expected_fields:
+        - client_cert_pem
+        - client_key_pem
+        - api_token
+    proxy:
+      enabled: true
+      auth_injection:
+        type: mtls_and_bearer
+        cert_field: client_cert_pem
+        key_field: client_key_pem
+        token_field: api_token
+      allowed_methods:
+        - GET
+        - POST
+      allowed_path_prefixes:
+        - /onboarding/v1/
+      max_ttl_seconds: 180
+    allowed_actions:
+      - name: generate_workload_identity_binding
+        description: Render a secretless Kubernetes ServiceAccount + Vault role binding manifest for a new app.
+        handler: builders.generate_workload_identity_binding
+        param_schema_id: builders.generate_workload_identity_binding.v1
+        read_only: true
+      - name: register_app_secret_binding
+        description: Register a new application workload identity and Vault policy binding in the platform control plane.
+        handler: builders.register_app_secret_binding
+        param_schema_id: builders.register_app_secret_binding.v1
+        read_only: false

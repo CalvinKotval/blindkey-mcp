@@ -30,7 +30,7 @@ describe("Adversarial: Zero Secret Exfiltration Across Outputs, Errors, Stack Tr
     const urlSecret = encodeURIComponent(rawSecret);
 
     const registry = await FileTargetRegistry.fromFile(
-      resolve("config/targets.yaml"),
+      resolve("config/catalogs/backoffice-ops.yaml"),
     );
     const policyConfig = await DefaultPolicyEngine.loadPolicyConfig(
       resolve("config/policy.yaml"),

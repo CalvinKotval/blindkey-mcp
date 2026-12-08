@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { parse as parseYaml } from "yaml";
 import { validateActionParams } from "../executors/paramSchemas.js";
@@ -8,6 +9,7 @@ import {
 } from "../registry/schema.js";
 import type {
   ActionDefinition,
+  ProxyConfig,
   TargetDefinition,
   TargetId,
   TargetRegistry,
@@ -16,6 +18,8 @@ import { computeParamsDigest } from "../security/canonicalJson.js";
 import type { CallerContext } from "../server/callerContext.js";
 import type { ApprovalProvider } from "./approvalProvider.js";
 import type { TicketValidator } from "./ticketValidator.js";
+
+export const OPEN_EPHEMERAL_PROXY_ACTION = "open_ephemeral_proxy";
 
 export type PolicyDenyReasonCode =
   | "UNKNOWN_TARGET"
@@ -28,7 +32,8 @@ export type PolicyDenyReasonCode =
   | "APPROVAL_INVALID_OR_PENDING"
   | "SOD_VIOLATION"
   | "POLICY_BACKEND_UNAVAILABLE"
-  | "APPROVAL_NOT_REQUIRED";
+  | "APPROVAL_NOT_REQUIRED"
+  | "PROXY_NOT_ENABLED";
 
 export interface PolicyEvaluationInput {
   readonly caller: CallerContext;
@@ -78,9 +83,34 @@ export type ApprovalRequestValidationResult =
       readonly effectiveRiskTier?: RiskTier;
     };
 
+export interface ProxyPolicyEvaluationInput {
+  readonly caller: CallerContext;
+  readonly targetId: TargetId;
+  readonly ttlSeconds?: number;
+  readonly changeTicketId?: string;
+  readonly approvalToken?: string;
+}
+
+export type ProxyPolicyDecision =
+  | {
+      readonly allowed: true;
+      readonly effectiveRiskTier: RiskTier;
+      readonly target: TargetDefinition;
+      readonly proxyConfig: ProxyConfig;
+      readonly resolvedTtlSeconds: number;
+      readonly approvedBy?: string;
+    }
+  | {
+      readonly allowed: false;
+      readonly reasonCode: PolicyDenyReasonCode;
+      readonly safeMessage: string;
+      readonly effectiveRiskTier?: RiskTier;
+    };
+
 export interface PolicyEngine {
   resolveCallerScopes(caller: CallerContext): ReadonlySet<string>;
   evaluate(input: PolicyEvaluationInput): Promise<PolicyDecision>;
+  evaluateProxyOpen(input: ProxyPolicyEvaluationInput): Promise<ProxyPolicyDecision>;
   validateApprovalRequest(
     input: ApprovalRequestValidationInput,
   ): Promise<ApprovalRequestValidationResult>;
@@ -150,6 +180,10 @@ export class DefaultPolicyEngine implements PolicyEngine {
         safeMessage: "Caller lacks required scope for this target.",
         effectiveRiskTier: target.riskTier,
       };
+    }
+
+    if (input.action === OPEN_EPHEMERAL_PROXY_ACTION) {
+      return await this.#validateProxyApprovalRequest(input, target);
     }
 
     const actionDef = this.#registry.getAction(input.targetId, input.action);
@@ -372,6 +406,243 @@ export class DefaultPolicyEngine implements PolicyEngine {
       actionDef,
       validatedParams: paramValidation.data,
       approvedBy,
+    };
+  }
+
+  async evaluateProxyOpen(
+    input: ProxyPolicyEvaluationInput,
+  ): Promise<ProxyPolicyDecision> {
+    // 1. Target exists
+    const target = this.#registry.getTarget(input.targetId);
+    if (!target) {
+      return {
+        allowed: false,
+        reasonCode: "UNKNOWN_TARGET",
+        safeMessage: "Requested target does not exist.",
+      };
+    }
+
+    // 2. Caller scopes satisfy target.requiredScopes
+    const callerScopes = this.resolveCallerScopes(input.caller);
+    const hasAllScopes = target.requiredScopes.every((s) =>
+      callerScopes.has(s),
+    );
+    if (!hasAllScopes) {
+      return {
+        allowed: false,
+        reasonCode: "INSUFFICIENT_SCOPE",
+        safeMessage: "Caller lacks required scope for this target.",
+        effectiveRiskTier: target.riskTier,
+      };
+    }
+
+    // 3. Proxy enabled for target
+    if (!target.proxy?.enabled) {
+      return {
+        allowed: false,
+        reasonCode: "PROXY_NOT_ENABLED",
+        safeMessage: "Ephemeral proxy is not enabled for this target.",
+        effectiveRiskTier: target.riskTier,
+      };
+    }
+
+    const effectiveRiskTier =
+      this.#registry.getEffectiveProxyRiskTier(target.targetId) ??
+      target.riskTier;
+
+    // 4. TTL bounds check
+    const maxPolicyTtl = this.#config.proxy?.max_ttl_seconds ?? 300;
+    const maxTargetTtl = target.proxy.maxTtlSeconds ?? 600;
+    const maxAllowedTtl = Math.min(maxPolicyTtl, maxTargetTtl);
+    const defaultTtl = Math.min(
+      this.#config.proxy?.default_ttl_seconds ?? 120,
+      maxAllowedTtl,
+    );
+    const resolvedTtlSeconds = input.ttlSeconds ?? defaultTtl;
+
+    if (
+      !Number.isInteger(resolvedTtlSeconds) ||
+      resolvedTtlSeconds < 10 ||
+      resolvedTtlSeconds > maxAllowedTtl
+    ) {
+      return {
+        allowed: false,
+        reasonCode: "INVALID_PARAMS",
+        safeMessage: `Proxy ttl_seconds must be an integer between 10 and ${maxAllowedTtl}.`,
+        effectiveRiskTier,
+      };
+    }
+
+    // 5. Change-ticket check for medium and high tiers
+    if (
+      this.#config.change_ticket.required_for_tiers.includes(effectiveRiskTier)
+    ) {
+      if (!input.changeTicketId) {
+        return {
+          allowed: false,
+          reasonCode: "MISSING_CHANGE_TICKET",
+          safeMessage: `Risk tier '${effectiveRiskTier}' requires a valid change_ticket_id.`,
+          effectiveRiskTier,
+        };
+      }
+
+      const ticketCheck = await this.#checkTicket(
+        input.changeTicketId,
+        target.targetId,
+        OPEN_EPHEMERAL_PROXY_ACTION,
+        input.caller.actor,
+        effectiveRiskTier,
+      );
+      if (!ticketCheck.ok) {
+        return {
+          allowed: false,
+          reasonCode: ticketCheck.reasonCode,
+          safeMessage: ticketCheck.safeMessage,
+          effectiveRiskTier,
+        };
+      }
+    }
+
+    // 6. Maker-checker dual-control check for high risk
+    let approvedBy: string | undefined;
+    if (this.#config.approval.required_for_tiers.includes(effectiveRiskTier)) {
+      if (!input.approvalToken) {
+        return {
+          allowed: false,
+          reasonCode: "MISSING_APPROVAL_TOKEN",
+          safeMessage:
+            "High-risk proxy sessions require an approved maker-checker approval_token.",
+          effectiveRiskTier,
+        };
+      }
+
+      const paramsDigest = computeParamsDigest({
+        ttl_seconds: resolvedTtlSeconds,
+      });
+      try {
+        const verification =
+          await this.#approvalProvider.verifyAndConsumeApproval({
+            approvalToken: input.approvalToken,
+            caller: input.caller,
+            targetId: target.targetId,
+            action: OPEN_EPHEMERAL_PROXY_ACTION,
+            changeTicketId: input.changeTicketId ?? "",
+            paramsDigest,
+          });
+
+        if (!verification.approved) {
+          return {
+            allowed: false,
+            reasonCode:
+              verification.reasonCode ?? "APPROVAL_INVALID_OR_PENDING",
+            safeMessage:
+              verification.reason ??
+              "Maker-checker approval token is invalid, expired, or still pending.",
+            effectiveRiskTier,
+          };
+        }
+        approvedBy = verification.approvedBy;
+      } catch {
+        return {
+          allowed: false,
+          reasonCode: "POLICY_BACKEND_UNAVAILABLE",
+          safeMessage:
+            "Approval verification backend unavailable (fail-closed).",
+          effectiveRiskTier,
+        };
+      }
+    }
+
+    return {
+      allowed: true,
+      effectiveRiskTier,
+      target,
+      proxyConfig: target.proxy,
+      resolvedTtlSeconds,
+      approvedBy,
+    };
+  }
+
+  async #validateProxyApprovalRequest(
+    input: ApprovalRequestValidationInput,
+    target: TargetDefinition,
+  ): Promise<ApprovalRequestValidationResult> {
+    if (!target.proxy?.enabled) {
+      return {
+        allowed: false,
+        reasonCode: "PROXY_NOT_ENABLED",
+        safeMessage: "Ephemeral proxy is not enabled for this target.",
+        effectiveRiskTier: target.riskTier,
+      };
+    }
+
+    const effectiveRiskTier =
+      this.#registry.getEffectiveProxyRiskTier(target.targetId) ??
+      target.riskTier;
+
+    if (!this.#config.approval.required_for_tiers.includes(effectiveRiskTier)) {
+      return {
+        allowed: false,
+        reasonCode: "APPROVAL_NOT_REQUIRED",
+        safeMessage: `Proxy risk tier '${effectiveRiskTier}' does not require dual-control approval.`,
+        effectiveRiskTier,
+      };
+    }
+
+    const ticketCheck = await this.#checkTicket(
+      input.changeTicketId,
+      target.targetId,
+      OPEN_EPHEMERAL_PROXY_ACTION,
+      input.caller.actor,
+      effectiveRiskTier,
+    );
+    if (!ticketCheck.ok) {
+      return {
+        allowed: false,
+        reasonCode: ticketCheck.reasonCode,
+        safeMessage: ticketCheck.safeMessage,
+        effectiveRiskTier,
+      };
+    }
+
+    const maxPolicyTtl = this.#config.proxy?.max_ttl_seconds ?? 300;
+    const maxTargetTtl = target.proxy.maxTtlSeconds ?? 600;
+    const maxAllowedTtl = Math.min(maxPolicyTtl, maxTargetTtl);
+
+    let paramsDigest: string | undefined;
+    if (input.params !== undefined) {
+      const schema = z
+        .object({
+          ttl_seconds: z.number().int().min(10).max(maxAllowedTtl),
+        })
+        .strict();
+      const parsed = schema.safeParse(input.params);
+      if (!parsed.success) {
+        return {
+          allowed: false,
+          reasonCode: "INVALID_PARAMS",
+          safeMessage: `Proxy approval params must be { ttl_seconds } between 10 and ${maxAllowedTtl}.`,
+          effectiveRiskTier,
+        };
+      }
+      paramsDigest = computeParamsDigest(parsed.data);
+    }
+
+    const syntheticActionDef: ActionDefinition = Object.freeze({
+      name: OPEN_EPHEMERAL_PROXY_ACTION,
+      description: "Open short-lived secretless local HTTP proxy session.",
+      handler: "proxy.open_ephemeral_proxy",
+      paramSchemaId: "proxy.open_ephemeral_proxy.v1",
+      riskOverride: target.proxy.riskOverride,
+      readOnly: false,
+    });
+
+    return {
+      allowed: true,
+      effectiveRiskTier,
+      target,
+      actionDef: syntheticActionDef,
+      paramsDigest,
     };
   }
 

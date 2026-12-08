@@ -8,6 +8,9 @@ export const TargetCategorySchema = z.enum([
   "admin_portal",
   "directory",
   "clearing_gateway",
+  "package_registry",
+  "internal_api",
+  "platform_onboarding",
 ]);
 export type TargetCategory = z.infer<typeof TargetCategorySchema>;
 
@@ -22,6 +25,78 @@ export type EndpointProtocol = z.infer<typeof ProtocolSchema>;
 
 export const SecretEngineSchema = z.enum(["kv-v2", "database", "dynamic"]);
 export type SecretEngine = z.infer<typeof SecretEngineSchema>;
+
+export const ProxyHttpMethodSchema = z.enum([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+]);
+export type ProxyHttpMethod = z.infer<typeof ProxyHttpMethodSchema>;
+
+export const ProxyAuthInjectionSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("bearer"),
+      field: z.string().min(1).max(64),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("header"),
+      header_name: z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^[A-Za-z0-9-]+$/),
+      field: z.string().min(1).max(64),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("basic"),
+      username_field: z.string().min(1).max(64),
+      password_field: z.string().min(1).max(64),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mtls_and_bearer"),
+      cert_field: z.string().min(1).max(64),
+      key_field: z.string().min(1).max(64),
+      token_field: z.string().min(1).max(64),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mtls_and_header"),
+      cert_field: z.string().min(1).max(64),
+      key_field: z.string().min(1).max(64),
+      header_name: z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^[A-Za-z0-9-]+$/),
+      field: z.string().min(1).max(64),
+    })
+    .strict(),
+]);
+export type ProxyAuthInjectionYaml = z.infer<typeof ProxyAuthInjectionSchema>;
+
+export const ProxyConfigYamlSchema = z
+  .object({
+    enabled: z.boolean(),
+    auth_injection: ProxyAuthInjectionSchema,
+    allowed_methods: z.array(ProxyHttpMethodSchema).min(1),
+    allowed_path_prefixes: z
+      .array(z.string().regex(/^\/[A-Za-z0-9/_.-]*$/))
+      .min(1),
+    max_ttl_seconds: z.number().int().min(10).max(600).optional(),
+    risk_override: RiskTierSchema.optional(),
+  })
+  .strict();
 
 const FORBIDDEN_SECRET_KEY_PATTERN =
   /^(?:password|passwd|pwd|api_key|apiKey|private_key|privateKey|secret_value|secretValue|access_token|accessToken|refresh_token|vault_token|bind_password|client_key_pem|dsn|connection_string|connectionString)$/i;
@@ -125,6 +200,20 @@ export const ActionYamlSchema = z
   })
   .strict();
 
+function getAuthInjectionFieldRefs(auth: ProxyAuthInjectionYaml): string[] {
+  switch (auth.type) {
+    case "bearer":
+    case "header":
+      return [auth.field];
+    case "basic":
+      return [auth.username_field, auth.password_field];
+    case "mtls_and_bearer":
+      return [auth.cert_field, auth.key_field, auth.token_field];
+    case "mtls_and_header":
+      return [auth.cert_field, auth.key_field, auth.field];
+  }
+}
+
 export const TargetYamlSchema = z
   .object({
     target_id: z
@@ -140,6 +229,7 @@ export const TargetYamlSchema = z
     endpoint: EndpointYamlSchema,
     secret_ref: SecretRefYamlSchema,
     allowed_actions: z.array(ActionYamlSchema).min(1),
+    proxy: ProxyConfigYamlSchema.optional(),
   })
   .strict()
   .superRefine((target, ctx) => {
@@ -161,6 +251,37 @@ export const TargetYamlSchema = z
           code: "custom",
           message: `Action '${action.name}' on '${target.target_id}' cannot downgrade risk_tier from '${target.risk_tier}' to '${action.risk_override}'`,
         });
+      }
+    }
+
+    if (target.proxy) {
+      if (
+        target.proxy.risk_override &&
+        RISK_ORDER[target.proxy.risk_override] < RISK_ORDER[target.risk_tier]
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Proxy on '${target.target_id}' cannot downgrade risk_tier from '${target.risk_tier}' to '${target.proxy.risk_override}'`,
+        });
+      }
+
+      if (target.proxy.enabled && target.endpoint.protocol !== "https") {
+        ctx.addIssue({
+          code: "custom",
+          message: `Proxy on '${target.target_id}' requires endpoint.protocol 'https' (got '${target.endpoint.protocol}')`,
+        });
+      }
+
+      const expectedSet = new Set(target.secret_ref.expected_fields);
+      for (const fieldRef of getAuthInjectionFieldRefs(
+        target.proxy.auth_injection,
+      )) {
+        if (!expectedSet.has(fieldRef)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Proxy auth_injection field '${fieldRef}' on '${target.target_id}' must exist in secret_ref.expected_fields`,
+          });
+        }
       }
     }
   });
@@ -201,6 +322,14 @@ export const PolicyConfigSchema = z
         require_params_for_mutating: z.boolean(),
       })
       .strict(),
+    proxy: z
+      .object({
+        default_ttl_seconds: z.number().int().min(10).max(600),
+        max_ttl_seconds: z.number().int().min(10).max(600),
+        max_active_sessions_per_caller: z.number().int().min(1).max(50),
+      })
+      .strict()
+      .optional(),
     roles: z.record(
       z.string().min(1),
       z.array(z.string().min(1).max(100)),

@@ -15,7 +15,7 @@ import { createBlindkeyMcpServer } from "../../src/server/createMcpServer.js";
 
 async function createConnectedHarness(roles: string[]) {
   const registry = await FileTargetRegistry.fromFile(
-    resolve("config/targets.yaml"),
+    resolve("config/catalogs/backoffice-ops.yaml"),
   );
   const policyConfig = await DefaultPolicyEngine.loadPolicyConfig(
     resolve("config/policy.yaml"),

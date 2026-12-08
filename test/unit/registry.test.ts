@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { FileTargetRegistry } from "../../src/registry/targetRegistry.js";
 
 describe("TargetRegistry", () => {
-  it("loads config/targets.yaml and projects only safe metadata within caller scopes", async () => {
-    const registry = await FileTargetRegistry.fromFile(
-      resolve("config/targets.yaml"),
-    );
+  it("loads dual-persona catalogs and projects only safe metadata within caller scopes", async () => {
+    const registry = await FileTargetRegistry.fromFiles([
+      resolve("config/catalogs/sdlc-builders.yaml"),
+      resolve("config/catalogs/backoffice-ops.yaml"),
+    ]);
 
     const readonlyTargets = registry.listTargets(
       new Set(["backoffice:directory:read"]),
@@ -18,14 +19,34 @@ describe("TargetRegistry", () => {
         "Internal AD/LDAP directory for back-office account status and group membership lookups.",
       risk_tier: "low",
       allowed_actions: ["lookup_user_status", "list_user_groups"],
+      proxy_supported: false,
     });
+
+    // Builder scopes see only builder targets
+    const builderTargets = registry.listTargets(
+      new Set([
+        "builder:packages:read",
+        "builder:staging:test",
+        "builder:staging:db",
+      ]),
+    );
+    expect(builderTargets.map((t) => t.target_id)).toEqual([
+      "artifactory-npm-registry",
+      "staging-payments-api",
+      "staging-ledger-db",
+    ]);
+    expect(builderTargets.map((t) => t.proxy_supported)).toEqual([
+      true,
+      true,
+      false,
+    ]);
 
     // Ensure no secret_ref, endpoint, or required_scopes leak onto safe projection
     expect("secret_ref" in readonlyTargets[0]!).toBe(false);
     expect("endpoint" in readonlyTargets[0]!).toBe(false);
     expect("required_scopes" in readonlyTargets[0]!).toBe(false);
 
-    // Filter by risk_tier & search
+    // Filter by risk_tier
     const allScopes = new Set([
       "backoffice:directory:read",
       "backoffice:recon:operate",
@@ -34,6 +55,75 @@ describe("TargetRegistry", () => {
     ]);
     const highTargets = registry.listTargets(allScopes, { risk_tier: "high" });
     expect(highTargets.map((t) => t.target_id)).toEqual(["ach-clearing-gateway"]);
+  });
+
+  it("rejects duplicate target_id across merged catalogs and invalid proxy configs", () => {
+    const sampleCatalog = `
+version: "1.0"
+targets:
+  - target_id: dup-target
+    display_name: Dup
+    description: Duplicate test
+    category: package_registry
+    risk_tier: low
+    required_scopes: ["builder:packages:read"]
+    endpoint:
+      protocol: https
+      host: artifactory.eng.internal
+      port: 443
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: sdlc/artifactory
+      expected_fields: ["api_token"]
+    allowed_actions:
+      - name: list_internal_packages
+        description: List
+        handler: builders.list_internal_packages
+        param_schema_id: builders.list_internal_packages.v1
+        read_only: true
+`;
+    expect(() =>
+      FileTargetRegistry.fromYamlStrings([sampleCatalog, sampleCatalog]),
+    ).toThrow(/Duplicate target_id/i);
+
+    const nonHttpsProxy = `
+version: "1.0"
+targets:
+  - target_id: bad-proxy-target
+    display_name: Bad Proxy
+    description: Non-HTTPS proxy should fail
+    category: database
+    risk_tier: medium
+    required_scopes: ["builder:staging:db"]
+    endpoint:
+      protocol: postgres
+      host: db.internal
+      port: 5432
+      tls_verify: true
+    secret_ref:
+      engine: database
+      mount: database
+      path: creds/db
+      expected_fields: ["username", "password"]
+    proxy:
+      enabled: true
+      auth_injection:
+        type: bearer
+        field: username
+      allowed_methods: ["GET"]
+      allowed_path_prefixes: ["/v1/"]
+    allowed_actions:
+      - name: run_migration_dry_run
+        description: Dry run
+        handler: builders.run_migration_dry_run
+        param_schema_id: builders.run_migration_dry_run.v1
+        read_only: true
+`;
+    expect(() => FileTargetRegistry.fromYamlString(nonHttpsProxy)).toThrow(
+      /requires endpoint\.protocol 'https'/i,
+    );
   });
 
   it("rejects targets.yaml containing inline secret keys or credential patterns", () => {

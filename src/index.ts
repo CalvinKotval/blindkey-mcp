@@ -14,6 +14,7 @@ import { DefaultTicketValidator } from "./policy/ticketValidator.js";
 import { MockProvider } from "./providers/mockProvider.js";
 import type { SecretProvider } from "./providers/secretProvider.js";
 import { VaultProvider, type VaultAuthConfig } from "./providers/vaultProvider.js";
+import { EphemeralProxyManager } from "./proxy/ephemeralProxyManager.js";
 import { FileTargetRegistry } from "./registry/targetRegistry.js";
 import { Redactor } from "./security/redactor.js";
 import { createBlindkeyMcpServer } from "./server/createMcpServer.js";
@@ -21,6 +22,26 @@ import {
   createStdioCallerContextProvider,
   startStdioTransport,
 } from "./transport/stdio.js";
+
+function resolveCatalogPaths(env: NodeJS.ProcessEnv): string[] {
+  if (env.BLINDKEY_TARGETS_PATH?.trim()) {
+    return env.BLINDKEY_TARGETS_PATH.split(",")
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+      .map((p) => resolve(p));
+  }
+
+  const catalogsRaw = env.BLINDKEY_CATALOGS?.trim() || "sdlc-builders,backoffice-ops";
+  return catalogsRaw
+    .split(",")
+    .map((c) => c.trim())
+    .filter((c) => c.length > 0)
+    .map((entry) =>
+      entry.endsWith(".yaml") || entry.endsWith(".yml")
+        ? resolve(entry)
+        : resolve("config/catalogs", `${entry}.yaml`),
+    );
+}
 
 function buildVaultAuth(env: NodeJS.ProcessEnv): VaultAuthConfig {
   const method = env.BLINDKEY_VAULT_AUTH?.trim() || "token";
@@ -62,14 +83,12 @@ function buildVaultAuth(env: NodeJS.ProcessEnv): VaultAuthConfig {
 }
 
 async function main(): Promise<void> {
-  const targetsPath = resolve(
-    process.env.BLINDKEY_TARGETS_PATH || "config/targets.yaml",
-  );
+  const catalogPaths = resolveCatalogPaths(process.env);
   const policyPath = resolve(
     process.env.BLINDKEY_POLICY_PATH || "config/policy.yaml",
   );
 
-  const registry = await FileTargetRegistry.fromFile(targetsPath);
+  const registry = await FileTargetRegistry.fromFiles(catalogPaths);
   const policyConfig = await DefaultPolicyEngine.loadPolicyConfig(policyPath);
 
   const sinks: AuditSink[] = [new StderrAuditSink()];
@@ -96,12 +115,14 @@ async function main(): Promise<void> {
 
   const providerMode = (process.env.BLINDKEY_PROVIDER || "mock").toLowerCase();
   let secretProvider: SecretProvider;
+  let vaultProvider: VaultProvider | undefined;
+
   if (providerMode === "vault") {
     const address = process.env.VAULT_ADDR;
     if (!address) {
       throw new Error("VAULT_ADDR must be set when BLINDKEY_PROVIDER=vault.");
     }
-    secretProvider = new VaultProvider({
+    vaultProvider = new VaultProvider({
       address,
       namespace: process.env.VAULT_NAMESPACE,
       auth: buildVaultAuth(process.env),
@@ -110,11 +131,21 @@ async function main(): Promise<void> {
       },
       allowInsecureHttp: process.env.BLINDKEY_VAULT_ALLOW_INSECURE_HTTP === "true",
     });
+    secretProvider = vaultProvider;
   } else if (providerMode === "mock") {
     secretProvider = new MockProvider();
   } else {
     throw new Error(`Unsupported BLINDKEY_PROVIDER: ${providerMode}`);
   }
+
+  const baseRedactor = new Redactor();
+  const ephemeralProxyManager = new EphemeralProxyManager({
+    secretProvider,
+    auditLogger,
+    baseRedactor,
+    maxActiveSessionsPerCaller:
+      policyConfig.proxy?.max_active_sessions_per_caller ?? 5,
+  });
 
   const server = createBlindkeyMcpServer({
     callerContextProvider: createStdioCallerContextProvider(process.env),
@@ -124,8 +155,31 @@ async function main(): Promise<void> {
     secretProvider,
     executorRegistry: createDefaultExecutorRegistry(),
     auditLogger,
-    baseRedactor: new Redactor(),
+    baseRedactor,
+    ephemeralProxyManager,
   });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    process.stderr.write(
+      `${JSON.stringify({
+        level: "INFO",
+        timestamp: new Date().toISOString(),
+        message: `Shutting down Blindkey MCP server (${signal}).`,
+      })}\n`,
+    );
+    await ephemeralProxyManager.closeAll("SERVER_SHUTDOWN");
+    vaultProvider?.scrubAuthCache();
+    await server.close().catch(() => {});
+    process.exit(0);
+  };
+
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
   await startStdioTransport(server);
 }

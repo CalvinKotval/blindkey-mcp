@@ -89,6 +89,80 @@ export const PARAM_SCHEMAS: ReadonlyMap<string, z.ZodType<Record<string, unknown
         })
         .strict(),
     ],
+    // SDLC Builders catalog schemas
+    [
+      "builders.verify_package_provenance.v1",
+      z
+        .object({
+          package_name: z
+            .string()
+            .regex(/^(@[a-z0-9-]+\/)?[a-z0-9._-]{1,100}$/),
+          version: z
+            .string()
+            .regex(/^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.list_internal_packages.v1",
+      z
+        .object({
+          scope: z.string().regex(/^@[a-z0-9-]{1,40}$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.run_smoke_check.v1",
+      z
+        .object({
+          endpoint_suite: z.enum(["health", "orders", "webhooks"]),
+        })
+        .strict(),
+    ],
+    [
+      "builders.reset_test_sandbox.v1",
+      z
+        .object({
+          sandbox_id: z.string().regex(/^SBX-[A-Z0-9-]{4,32}$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.run_migration_dry_run.v1",
+      z
+        .object({
+          migration_id: z.string().regex(/^MIG-[0-9]{4,12}$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.apply_staging_migration.v1",
+      z
+        .object({
+          migration_id: z.string().regex(/^MIG-[0-9]{4,12}$/),
+          git_sha: z.string().regex(/^[0-9a-f]{7,40}$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.generate_workload_identity_binding.v1",
+      z
+        .object({
+          app_name: z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),
+          namespace: z.string().regex(/^[a-z][a-z0-9-]{1,48}$/),
+        })
+        .strict(),
+    ],
+    [
+      "builders.register_app_secret_binding.v1",
+      z
+        .object({
+          app_name: z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),
+          namespace: z.string().regex(/^[a-z][a-z0-9-]{1,48}$/),
+          vault_role: z.string().regex(/^[a-z0-9_-]{3,64}$/),
+        })
+        .strict(),
+    ],
   ]);
 
 export function validateActionParams(

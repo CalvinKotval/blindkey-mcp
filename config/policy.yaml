@@ -15,7 +15,26 @@ approval:
   enforce_sod: true
   require_params_for_mutating: true
 
+proxy:
+  default_ttl_seconds: 120
+  max_ttl_seconds: 300
+  max_active_sessions_per_caller: 5
+
 roles:
+  # SDLC Builder roles (lead persona)
+  builder-readonly:
+    - builder:packages:read
+  builder-dev:
+    - builder:packages:read
+    - builder:staging:test
+    - builder:staging:db
+  builder-platform:
+    - builder:packages:read
+    - builder:staging:test
+    - builder:staging:db
+    - builder:platform:onboard
+
+  # Back-Office IT Ops roles
   backoffice-readonly:
     - backoffice:directory:read
   backoffice-ops:
@@ -25,7 +44,13 @@ roles:
   clearing-operator:
     - backoffice:directory:read
     - backoffice:clearing:execute
+
+  # Break-glass / Full platform admin
   platform-admin:
+    - builder:packages:read
+    - builder:staging:test
+    - builder:staging:db
+    - builder:platform:onboard
     - backoffice:directory:read
     - backoffice:recon:operate
     - backoffice:ledger:query

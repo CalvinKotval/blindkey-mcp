@@ -51,6 +51,40 @@ const DEFAULT_CANARY_SECRETS: Record<TargetId, MockSecretEntry> = {
     ttlSeconds: 60,
     renewable: true,
   },
+  // SDLC Builders catalog canary secrets
+  "artifactory-npm-registry": {
+    fields: {
+      api_token: "CANARY_ARTIFACTORY_NPM_TOKEN_5mW9qZ2xK7vP",
+    },
+    ttlSeconds: 300,
+    renewable: false,
+  },
+  "staging-payments-api": {
+    fields: {
+      api_key: "CANARY_STAGING_PAYMENTS_API_KEY_3nJ6rT8wH4yB",
+    },
+    ttlSeconds: 300,
+    renewable: false,
+  },
+  "staging-ledger-db": {
+    fields: {
+      username: "v-token-sdlc-staging-ledger-canary",
+      password: "CANARY_STG_DB_DYN_PASS_6vD2kP9mL5xQ",
+    },
+    ttlSeconds: 120,
+    renewable: true,
+  },
+  "k8s-app-onboarding": {
+    fields: {
+      client_cert_pem:
+        "-----BEGIN CERTIFICATE-----\nCANARYONBOARDCERT000000000000000000000000\n-----END CERTIFICATE-----",
+      client_key_pem:
+        "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC_CANARY_ONBOARD_KEY\nCANARY_ONBOARD_PRIVATE_KEY_BODY_11223344556677889900AABBCCDDEEFF\n-----END PRIVATE KEY-----",
+      api_token: "CANARY_K8S_ONBOARD_TOKEN_9tR4wN7yC2mK",
+    },
+    ttlSeconds: 180,
+    renewable: true,
+  },
 };
 
 interface TrackedLease {

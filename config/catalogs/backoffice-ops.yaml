@@ -56,6 +56,17 @@ targets:
       path: backoffice/portals/recon-admin-service-token
       expected_fields:
         - api_token
+    proxy:
+      enabled: true
+      auth_injection:
+        type: bearer
+        field: api_token
+      allowed_methods:
+        - GET
+        - POST
+      allowed_path_prefixes:
+        - /api/v2/
+      max_ttl_seconds: 180
     allowed_actions:
       - name: get_batch_status
         description: Retrieve reconciliation status and break counts for a settlement batch ID.
@@ -128,6 +139,19 @@ targets:
         - client_cert_pem
         - client_key_pem
         - api_key
+    proxy:
+      enabled: true
+      auth_injection:
+        type: mtls_and_header
+        cert_field: client_cert_pem
+        key_field: client_key_pem
+        header_name: X-API-Key
+        field: api_key
+      allowed_methods:
+        - GET
+      allowed_path_prefixes:
+        - /clearing/v1/
+      max_ttl_seconds: 120
     allowed_actions:
       - name: get_gateway_health
         description: Check clearing window connectivity and queue depth (no funds movement).

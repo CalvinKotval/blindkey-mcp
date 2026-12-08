@@ -9,7 +9,7 @@ import type { CallerContext } from "../../src/server/callerContext.js";
 
 async function setupPolicy() {
   const registry = await FileTargetRegistry.fromFile(
-    resolve("config/targets.yaml"),
+    resolve("config/catalogs/backoffice-ops.yaml"),
   );
   const config = await DefaultPolicyEngine.loadPolicyConfig(
     resolve("config/policy.yaml"),
