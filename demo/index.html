@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project Blindkey — Secretless MCP Credential Broker</title>
+    <meta
+      name="description"
+      content="One thin, vault-agnostic Model Context Protocol (MCP) credential-brokering and governance layer for AI agents and builders."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='800' font-size='28' fill='%23041016'%3EBK%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand">
+          <span class="brand-mark" aria-hidden="true">BK</span>
+          <span class="brand-text">
+            <strong>Project Blindkey</strong>
+            <span class="brand-sub">Vault-Agnostic Secretless MCP</span>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="Primary Navigation">
+          <a href="#simulator">Interactive Demo</a>
+          <a href="#architecture">How It Works</a>
+          <a href="#grc-controls">GRC Controls</a>
+          <a href="#roadmap">Built &amp; Roadmap</a>
+          <a href="#config">MCP Config</a>
+        </nav>
+        <div class="header-badge">
+          <span class="pill pill-private">Private Source &mdash; Request Access</span>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container">
+          <div class="hero-kicker">
+            <span class="dot-pulse" aria-hidden="true"></span>
+            Bring Your Own Vault &bull; Zero Plaintext Exposure
+          </div>
+          <h1>
+            One Thin Secretless Layer.<br />
+            <span class="gradient-text">Not Another Vault or IAM Suite.</span>
+          </h1>
+          <p class="hero-lead">
+            Blindkey sits between AI coding/operations agents and whatever secret store you already trust—HashiCorp Vault, CyberArk, KMS, or team password managers. Agents ask to perform an approved task; Blindkey enforces GRC controls, injects the credential behind the scenes, scrubs memory, and leaves <strong>zero passwords or keys</strong> in AI chat or logs.
+          </p>
+
+          <div class="hero-actions">
+            <a href="#simulator" class="btn btn-primary">Try the Interactive Walkthrough</a>
+            <a href="#grc-controls" class="btn btn-secondary">See GRC Audit Mapping</a>
+          </div>
+
+          <div class="proof-bar" aria-label="Key verified metrics">
+            <div class="proof-stat">
+              <span class="stat-value text-emerald">0 bytes</span>
+              <span class="stat-label">Plaintext credentials exposed to AI context, error strings, or logs</span>
+            </div>
+            <div class="proof-stat">
+              <span class="stat-value text-cyan">24 / 24</span>
+              <span class="stat-label">Unit &amp; adversarial security tests passing (exfiltration, SoD, SSRF)</span>
+            </div>
+            <div class="proof-stat">
+              <span class="stat-value text-amber">40%&ndash;80%</span>
+              <span class="stat-label">Estimated 3-year savings ($180K&ndash;$1.2M+) vs per-seat PAM AI add-ons</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Walkthrough Simulator -->
+      <section id="simulator" class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <span class="eyebrow">Interactive Control Walkthrough</span>
+              <h2>See What Happens Under the Hood</h2>
+              <p class="section-sub">
+                Pick any vault backend and test realistic scenarios—from a normal developer API call to an AI agent tricked into stealing keys or bypassing approvals.
+              </p>
+            </div>
+            <div class="vault-selector-wrap">
+              <label class="control-label" for="vault-select">Bring Your Own Vault Backend</label>
+              <select id="vault-select" class="select-input select-vault">
+                <option value="vault" selected>HashiCorp Vault / OpenBao (Implemented)</option>
+                <option value="cyberark">CyberArk / Delinea PAM (Adapter Interface)</option>
+                <option value="kms">AWS / Azure KMS &amp; Secrets Manager (Adapter Interface)</option>
+                <option value="cli">1Password / Bitwarden CLI (Adapter Interface)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="scenario-pills" class="scenario-pills" role="tablist" aria-label="Scenarios"></div>
+
+          <div class="workbench">
+            <!-- Left Column: Agent Request + Controls -->
+            <div class="panel panel-request">
+              <div class="panel-head">
+                <span class="panel-title">1. What the AI Asks For</span>
+                <span id="scenario-risk-badge" class="pill">MEDIUM</span>
+              </div>
+              <p id="scenario-desc" class="scenario-desc"></p>
+
+              <div class="controls-group">
+                <label class="control-label" for="variant-select">Scenario / Attack Test</label>
+                <select id="variant-select" class="select-input"></select>
+              </div>
+
+              <div id="role-control-wrap" class="controls-group is-hidden">
+                <label class="control-label" for="role-select">Who Is Running the Agent? (Verified Role)</label>
+                <select id="role-select" class="select-input">
+                  <option value="builder-readonly">Read-Only Builder</option>
+                  <option value="builder-dev" selected>App Developer (Staging)</option>
+                  <option value="backoffice-ops">Back-Office IT Ops</option>
+                  <option value="platform-admin">Platform Admin</option>
+                </select>
+              </div>
+
+              <div class="code-label-row">
+                <span class="code-label">MCP Request (Untrusted Input)</span>
+                <span id="tool-name-tag" class="mono-tag"></span>
+              </div>
+              <pre id="request-json" class="code-box"></pre>
+
+              <button id="run-sim-btn" type="button" class="btn btn-primary btn-full">
+                Run Control Check
+              </button>
+            </div>
+
+            <!-- Center Column: Plain-English GRC Callout + Security Gates -->
+            <div class="panel panel-pipeline">
+              <div class="panel-head">
+                <span class="panel-title">2. Policy &amp; DLP Firewall</span>
+                <span id="sim-verdict-pill" class="pill pill-emerald">ALLOW</span>
+              </div>
+
+              <div id="grc-callout" class="grc-callout">
+                <div class="grc-callout-title">What This Proves (Plain-English GRC View)</div>
+                <p id="grc-callout-text" class="grc-callout-text"></p>
+              </div>
+
+              <ol id="pipeline-steps" class="pipeline-list"></ol>
+
+              <div class="telemetry-grid">
+                <div class="telemetry-item">
+                  <span class="telemetry-k">Secrets Shown to AI</span>
+                  <span id="tel-llm-bytes" class="telemetry-v text-emerald">0 bytes</span>
+                </div>
+                <div class="telemetry-item">
+                  <span class="telemetry-k">Memory After Task</span>
+                  <span id="tel-secretbox" class="telemetry-v text-emerald">SCRUBBED (0x00)</span>
+                </div>
+                <div class="telemetry-item">
+                  <span class="telemetry-k">Vault Backend</span>
+                  <span id="tel-vault-calls" class="telemetry-v text-cyan">HashiCorp Vault</span>
+                </div>
+                <div class="telemetry-item">
+                  <span class="telemetry-k">DLP Sweep</span>
+                  <span id="tel-redactions" class="telemetry-v text-cyan">Raw + B64 + Hex + URL</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Sanitized Output Tabs -->
+            <div class="panel panel-output">
+              <div class="panel-head">
+                <span class="panel-title">3. Observed Evidence</span>
+                <div class="output-tabs" role="tablist">
+                  <button type="button" class="out-tab is-active" data-out="llm">What the AI Sees</button>
+                  <button type="button" class="out-tab" data-out="audit">Audit Log (SIEM)</button>
+                  <button type="button" class="out-tab" data-out="wire">Inside Boundary</button>
+                </div>
+              </div>
+
+              <div id="canary-banner" class="canary-banner"></div>
+              <pre id="output-json" class="code-box code-box-tall"></pre>
+              <p id="output-caption" class="output-caption"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pitch & Vault-Agnostic Architecture -->
+      <section id="architecture" class="section section-alt">
+        <div class="container">
+          <div class="section-header-stack">
+            <span class="eyebrow">Why Blindkey Exists</span>
+            <h2>Keep Your Existing Vault. Add AI Governance in One Layer.</h2>
+          </div>
+
+          <div class="cards-3">
+            <article class="card">
+              <div class="card-tag text-crimson">The Problem</div>
+              <h3>IAM &amp; PAM Weren&rsquo;t Built for AI</h3>
+              <p>
+                Giving AI coding or ops agents static <code>.env</code> passwords leaks credentials into chat history and breaks least privilege. Legacy PAM &ldquo;AI add-ons&rdquo; bring heavy per-seat fees and slow vendor lock-in.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-tag text-cyan">The Architecture</div>
+              <h3>Connect Once, Reuse Everywhere</h3>
+              <p>
+                Blindkey doesn&rsquo;t replace your vault. Engineering connects your existing Vault, KMS, or PAM once behind Blindkey&rsquo;s <code>SecretProvider</code> interface&mdash;then any internal builder or ops workflow reuses it safely.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-tag text-emerald">The Economics</div>
+              <h3>40%&ndash;80% Savings Over 3 Years</h3>
+              <p>
+                For 150&ndash;500+ privileged users and AI workloads, running a thin in-house MCP broker over an existing vault saves roughly <strong>$180K&ndash;$1.2M+</strong> over 3 years compared to per-client PAM licensing.
+              </p>
+            </article>
+          </div>
+
+          <div class="diagram-card">
+            <div class="diagram-title">How One Request Flows Without Exposing Secrets</div>
+            <div class="flow-diagram" aria-label="Blindkey architecture flow">
+              <div class="flow-node">
+                <span class="flow-step">1</span>
+                <strong>AI Agent / Builder</strong>
+                <span>Names the target &amp; task (never asks for or holds a password)</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+              <div class="flow-node flow-node-accent">
+                <span class="flow-step">2</span>
+                <strong>Policy Gate (Fail-Closed)</strong>
+                <span>Checks role scope, allowed inputs, change ticket &amp; dual approval</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+              <div class="flow-node">
+                <span class="flow-step">3</span>
+                <strong>Your Vault &rarr; SecretBox</strong>
+                <span>Fetches short-lived lease; injects auth on the wire or inside executor</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+              <div class="flow-node flow-node-emerald">
+                <span class="flow-step">4</span>
+                <strong>DLP, Scrub &amp; Audit Log</strong>
+                <span>Blacks out echoes, zeroes memory, revokes lease, writes SIEM JSON</span>
+              </div>
+            </div>
+
+            <div class="vault-strip">
+              <span class="vault-strip-label">Plug-In Vault Targets:</span>
+              <span class="pill pill-emerald">HashiCorp Vault / OpenBao (Built)</span>
+              <span class="pill">CyberArk CCP / Conjur</span>
+              <span class="pill">Delinea Secret Server</span>
+              <span class="pill">AWS KMS / Secrets Manager</span>
+              <span class="pill">Azure Key Vault</span>
+              <span class="pill">1Password / Bitwarden CLI</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Plain-English GRC Control Mapping -->
+      <section id="grc-controls" class="section">
+        <div class="container">
+          <div class="section-header-stack">
+            <span class="eyebrow">Audit &amp; Compliance Mapping</span>
+            <h2>Every Control Mapped to Plain-English GRC Outcomes</h2>
+          </div>
+
+          <div class="proof-table-wrap">
+            <table class="proof-table">
+              <thead>
+                <tr>
+                  <th>GRC / Audit Control</th>
+                  <th>Plain-English Meaning</th>
+                  <th>Technical Enforcement &amp; Proof</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Need-to-Know (Least Privilege)</strong></td>
+                  <td>Agents only see systems their caller role is authorized to touch—never Vault paths or server hostnames.</td>
+                  <td><span class="pill pill-emerald">Verified</span> <code>list_targets</code> scope filter &amp; safe metadata projection</td>
+                </tr>
+                <tr>
+                  <td><strong>Change Management</strong></td>
+                  <td>Medium- and high-risk changes require an approved ITSM ticket (ServiceNow/Jira) before touching any secret.</td>
+                  <td><span class="pill pill-emerald">Verified</span> <code>TicketValidator</code> fails closed on closed or invalid tickets</td>
+                </tr>
+                <tr>
+                  <td><strong>Segregation of Duties (Maker-Checker)</strong></td>
+                  <td>High-risk actions require a second, different human approver locked to the exact action parameters.</td>
+                  <td><span class="pill pill-emerald">Verified</span> Single-use tokens, SoD check, SHA-256 parameter binding</td>
+                </tr>
+                <tr>
+                  <td><strong>Preventive DLP &amp; Zero Context Exposure</strong></td>
+                  <td>Even if a downstream system crashes or echoes a secret in Base64/Hex, the AI and logs never see it.</td>
+                  <td><span class="pill pill-emerald">Verified</span> <code>SecretBox</code> memory scrub + Error Firewall + <code>Redactor</code></td>
+                </tr>
+                <tr>
+                  <td><strong>Blast-Radius Containment (Anti-SSRF)</strong></td>
+                  <td>Temporary local API proxies cannot be tricked into redirecting credentials to an external server.</td>
+                  <td><span class="pill pill-emerald">Verified</span> Pinned endpoints, <code>3xx</code> redirect block, Host/URL checks</td>
+                </tr>
+                <tr>
+                  <td><strong>Non-Repudiation &amp; SIEM Audit</strong></td>
+                  <td>Every allowed or denied attempt writes structured evidence; if logging fails, execution halts.</td>
+                  <td><span class="pill pill-emerald">Verified</span> Fail-closed NDJSON for Splunk, Sentinel, and Varonis</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Built Today vs Roadmap -->
+      <section id="roadmap" class="section section-alt">
+        <div class="container">
+          <div class="section-header-stack">
+            <span class="eyebrow">Current Scope &amp; Future Direction</span>
+            <h2>What&rsquo;s Built Today vs. On the Roadmap</h2>
+          </div>
+
+          <div class="compare-grid">
+            <div class="compare-card">
+              <div class="compare-head">
+                <div>
+                  <h3>Built &amp; Tested Today (<code>v0.2</code>)</h3>
+                  <p>Working Node 22 / TypeScript MCP Broker Prototype</p>
+                </div>
+                <span class="pill pill-emerald">24 / 24 Tests Passing</span>
+              </div>
+              <ul class="feature-list">
+                <li><strong>Secretless Core:</strong> <code>SecretBox</code> non-serializable memory container with <code>0x00</code> scrubbing, dual-layer <code>Redactor</code>, and Error Firewall.</li>
+                <li><strong>HashiCorp Vault / OpenBao Adapter:</strong> Supports KV v2, dynamic database leases, <code>AppRole</code> / <code>Kubernetes</code> / token auth, namespaces, and automatic lease revocation.</li>
+                <li><strong>Dual-Persona Catalogs:</strong> Ready-to-demo configs for both internal <strong>SDLC Builders</strong> (Artifactory, Staging API/DB, K8s onboarding) and <strong>Back-Office Ops</strong> (AD, Recon, Settlement DB, ACH Clearing).</li>
+                <li><strong>Ephemeral Wire-Level HTTP Proxy:</strong> <code>open_ephemeral_proxy</code> lets builder tests talk to staging APIs with zero keys in code or env vars while blocking SSRF and redirects.</li>
+                <li><strong>Fail-Closed Governance &amp; Audit:</strong> RBAC scopes, change-ticket hook, Maker-Checker SoD approvals, and SIEM-ready NDJSON audit logs.</li>
+              </ul>
+            </div>
+
+            <div class="compare-card compare-card-roadmap">
+              <div class="compare-head">
+                <div>
+                  <h3>On the Roadmap</h3>
+                  <p>Next Integrations &amp; Capabilities</p>
+                </div>
+                <span class="pill pill-cyan">Planned Extensions</span>
+              </div>
+              <ul class="feature-list">
+                <li><strong>Secretless Browser &amp; Portal Sessions:</strong> Isolated browser profiles that inject usernames, passwords, and live 2FA codes straight into web login forms—leaving the session authenticated for agents or humans while pausing cleanly on CAPTCHAs.</li>
+                <li><strong>Additional Vault &amp; PAM Connectors:</strong> Production adapters behind <code>SecretProvider</code> for CyberArk CCP/Conjur, Delinea, AWS KMS/Secrets Manager, Azure Key Vault, and 1Password / Bitwarden CLI.</li>
+                <li><strong>Shared Fleet Transport (Streamable HTTP):</strong> Authenticated internal HTTP transport with OIDC JWT &amp; mTLS workload identity for multi-agent team deployments.</li>
+                <li><strong>Live ITSM &amp; ChatOps Webhooks:</strong> Direct ServiceNow/Jira maintenance-window lookups and interactive Slack/Teams Maker-Checker approval cards.</li>
+                <li><strong>Live Protocol Drivers:</strong> Parameterized Postgres, LDAPS, and SFTP/FTPS connectors replacing simulated action stubs in enterprise mode.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MCP Client Config -->
+      <section id="config" class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <span class="eyebrow">Drop-In MCP Integration</span>
+              <h2>Connect to Claude Code or Antigravity</h2>
+            </div>
+            <div class="config-tabs" role="tablist">
+              <button type="button" class="cfg-tab is-active" data-cfg="builders">SDLC Builders Mode</button>
+              <button type="button" class="cfg-tab" data-cfg="ops">Back-Office IT Ops Mode</button>
+            </div>
+          </div>
+
+          <div class="config-card">
+            <div class="config-head">
+              <span id="cfg-title" class="mono-tag">mcpServers.blindkey-broker (Vault + SDLC Builders Catalog)</span>
+              <button id="copy-cfg-btn" type="button" class="btn btn-secondary btn-sm">Copy JSON</button>
+            </div>
+            <pre id="cfg-code" class="code-box"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>Project Blindkey</strong> &mdash; Calvin Kotval (<code>calvinkotval.com/blindkey/</code>)
+        </div>
+        <div class="footer-note">
+          Interactive walkthrough runs client-side with synthetic canary tokens. Source repository is private &mdash; reach out for a live walkthrough or access.
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

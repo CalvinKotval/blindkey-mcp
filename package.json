@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "node dist/index.js",
-    "dev": "tsx src/index.ts"
+    "dev": "tsx src/index.ts",
+    "deploy:demo": "powershell -ExecutionPolicy Bypass -File scripts/deploy-demo.ps1"
   },
   "keywords": [
     "mcp",
