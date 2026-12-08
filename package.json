@@ -1,7 +1,7 @@
 {
   "name": "blindkey-mcp",
   "version": "0.1.0",
-  "description": "In-house, secretless Model Context Protocol (MCP) credential broker for financial services back-office IT operations.",
+  "description": "In-house, vault-agnostic secretless MCP credential broker over Vault/OpenBao for internal SDLC builders and back-office IT operations.",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"

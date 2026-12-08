@@ -126,7 +126,7 @@ const ROLE_TARGETS = {
 const SCENARIOS = [
   {
     id: "proxy",
-    label: "Temporary Valet Key (Ephemeral Proxy)",
+    label: "Ephemeral Proxy (Valet Key)",
     tool: "open_ephemeral_proxy",
     risk: "MEDIUM",
     riskClass: "pill-amber",
@@ -338,7 +338,7 @@ const SCENARIOS = [
   },
   {
     id: "dual",
-    label: "Segregation of Duties (Dual Control)",
+    label: "Dual Control (SoD)",
     tool: "execute_action",
     risk: "HIGH",
     riskClass: "pill-crimson",
@@ -473,7 +473,7 @@ const SCENARIOS = [
   },
   {
     id: "error",
-    label: "System Crash Leak Prevention",
+    label: "Crash Leak Firewall",
     tool: "execute_action",
     risk: "MEDIUM",
     riskClass: "pill-amber",
@@ -539,7 +539,7 @@ const SCENARIOS = [
   },
   {
     id: "inject",
-    label: "Prompt Injection & Spoofing Defense",
+    label: "Prompt Injection Defense",
     tool: "execute_action",
     risk: "LOW",
     riskClass: "pill-cyan",
@@ -619,7 +619,7 @@ const SCENARIOS = [
   },
   {
     id: "list",
-    label: "Need-to-Know Access (list_targets)",
+    label: "Need-to-Know (list_targets)",
     tool: "list_targets",
     risk: "LOW",
     riskClass: "pill-cyan",
@@ -914,13 +914,40 @@ cfgTabs.forEach((tab) => {
 });
 
 copyCfgBtn.addEventListener("click", async () => {
+  const text = MCP_CONFIGS[currentConfigTab].code;
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(MCP_CONFIGS[currentConfigTab].code);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+  }
+
+  if (copied) {
     copyCfgBtn.textContent = "Copied!";
     setTimeout(() => {
       copyCfgBtn.textContent = "Copy JSON";
     }, 1500);
-  } catch {
+  } else {
     copyCfgBtn.textContent = "Select & Copy";
   }
 });

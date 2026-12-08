@@ -154,6 +154,17 @@ code {
   color: var(--cyan);
 }
 
+.pill-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pill-link:hover {
+  border-color: var(--cyan);
+  background: rgba(56, 189, 248, 0.16);
+}
+
 .pill-emerald {
   border-color: rgba(16, 185, 129, 0.4);
   background: var(--emerald-bg);
@@ -386,6 +397,7 @@ h2 {
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
@@ -892,6 +904,15 @@ h2 {
 
 .footer-note {
   color: var(--text-dim);
+}
+
+.footer-link {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+.footer-link:hover {
+  text-decoration: underline;
 }
 
 /* Responsive */

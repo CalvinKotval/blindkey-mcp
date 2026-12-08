@@ -52,7 +52,8 @@ if ([string]::IsNullOrWhiteSpace($FtpHost)) {
     if (-not [string]::IsNullOrWhiteSpace($env:BLINDKEY_FTP_HOST)) {
         $FtpHost = $env:BLINDKEY_FTP_HOST.Trim()
     } else {
-        $FtpHost = 'server366.web-hosting.com'
+        Write-Error "FTP host is required. Set BLINDKEY_FTP_HOST in your environment or .env file, or pass -FtpHost."
+        exit 1
     }
 }
 
@@ -60,7 +61,8 @@ if ([string]::IsNullOrWhiteSpace($FtpUser)) {
     if (-not [string]::IsNullOrWhiteSpace($env:BLINDKEY_FTP_USER)) {
         $FtpUser = $env:BLINDKEY_FTP_USER.Trim()
     } else {
-        $FtpUser = 'blindkey@calvinkotval.com'
+        Write-Error "FTP username is required. Set BLINDKEY_FTP_USER in your environment or .env file, or pass -FtpUser."
+        exit 1
     }
 }
 
@@ -97,7 +99,7 @@ if (-not [System.Net.IPAddress]::TryParse($FtpHost, [ref]$parsedIp)) {
     if (-not $dnsResult) {
         Write-Host ""
         Write-Host "ERROR: '$FtpHost' does not resolve in DNS yet." -ForegroundColor Red
-        Write-Host "Make sure calvinkotval.com DNS is pointed to your cPanel hosting (Namecheap Web Hosting DNS or updated A records)," -ForegroundColor Yellow
+        Write-Host "Make sure your domain DNS is pointed to your web hosting server," -ForegroundColor Yellow
         Write-Host "or pass your cPanel server hostname directly:" -ForegroundColor Yellow
         Write-Host "  powershell -ExecutionPolicy Bypass -File scripts/deploy-demo.ps1 -FtpHost <your-cpanel-server-hostname>" -ForegroundColor Cyan
         exit 1
@@ -164,5 +166,6 @@ try {
 
 Write-Host ""
 Write-Host "Deploy complete!" -ForegroundColor Green
-Write-Host "  HTTP:  http://calvinkotval.com/blindkey/"
-Write-Host "  HTTPS: https://calvinkotval.com/blindkey/ (once cPanel AutoSSL finishes issuing)"
+if (-not [string]::IsNullOrWhiteSpace($env:BLINDKEY_DEMO_URL)) {
+    Write-Host "  Demo URL: $($env:BLINDKEY_DEMO_URL.Trim())"
+}
