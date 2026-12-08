@@ -1,0 +1,141 @@
+version: "1.0"
+targets:
+  # ---------------------------------------------------------------------------
+  # 1. LOW RISK — Read-only directory lookup (no change ticket or dual-control)
+  # ---------------------------------------------------------------------------
+  - target_id: corp-ad-readonly
+    display_name: Corporate Active Directory (Read-Only)
+    description: Internal AD/LDAP directory for back-office account status and group membership lookups.
+    category: directory
+    risk_tier: low
+    required_scopes:
+      - backoffice:directory:read
+    endpoint:
+      protocol: ldaps
+      host: ldaps-ro.corp.internal
+      port: 636
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: backoffice/ad/readonly-bind
+      expected_fields:
+        - bind_dn
+        - bind_password
+    allowed_actions:
+      - name: lookup_user_status
+        description: Check lock state, password expiry, and enabled status for an employee ID.
+        handler: directory.lookup_user_status
+        param_schema_id: directory.lookup_user_status.v1
+        read_only: true
+      - name: list_user_groups
+        description: List security group CNs assigned to a given employee ID.
+        handler: directory.list_user_groups
+        param_schema_id: directory.list_user_groups.v1
+        read_only: true
+
+  # ---------------------------------------------------------------------------
+  # 2. MEDIUM RISK — Back-office admin portal (requires valid change ticket)
+  # ---------------------------------------------------------------------------
+  - target_id: recon-admin-portal
+    display_name: Trade Reconciliation Admin Portal
+    description: Internal operations portal API for inspecting failed settlement batches and retrying safe jobs.
+    category: admin_portal
+    risk_tier: medium
+    required_scopes:
+      - backoffice:recon:operate
+    endpoint:
+      protocol: https
+      host: recon-admin.ops.internal
+      port: 443
+      base_path: /api/v2
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: backoffice/portals/recon-admin-service-token
+      expected_fields:
+        - api_token
+    allowed_actions:
+      - name: get_batch_status
+        description: Retrieve reconciliation status and break counts for a settlement batch ID.
+        handler: admin_portal.get_batch_status
+        param_schema_id: admin_portal.get_batch_status.v1
+        read_only: true
+      - name: retry_failed_batch
+        description: Re-queue a failed non-monetary reconciliation ingestion batch.
+        handler: admin_portal.retry_failed_batch
+        param_schema_id: admin_portal.retry_failed_batch.v1
+        read_only: false
+
+  # ---------------------------------------------------------------------------
+  # 3. MEDIUM RISK (with HIGH-risk action escalation) — Core Settlement Database
+  # ---------------------------------------------------------------------------
+  - target_id: settlement-ledger-db
+    display_name: Settlement Ledger PostgreSQL (Primary)
+    description: Core back-office settlement ledger database using short-lived dynamic Vault DB credentials.
+    category: database
+    risk_tier: medium
+    required_scopes:
+      - backoffice:ledger:query
+    endpoint:
+      protocol: postgres
+      host: ledger-pg-01.db.internal
+      port: 5432
+      tls_verify: true
+    secret_ref:
+      engine: database
+      mount: database
+      path: creds/backoffice-ledger-ops
+      expected_fields:
+        - username
+        - password
+      ttl_seconds: 120
+    allowed_actions:
+      - name: check_settlement_record
+        description: Fetch sanitized settlement status by settlement_id using a parameterized query.
+        handler: database.check_settlement_record
+        param_schema_id: database.check_settlement_record.v1
+        read_only: true
+      - name: reprocess_stuck_entry
+        description: Transition a stuck settlement ledger entry from STUCK to PENDING_RETRY.
+        handler: database.reprocess_stuck_entry
+        param_schema_id: database.reprocess_stuck_entry.v1
+        risk_override: high
+        read_only: false
+
+  # ---------------------------------------------------------------------------
+  # 4. HIGH RISK — Clearing Gateway (requires change ticket + maker-checker)
+  # ---------------------------------------------------------------------------
+  - target_id: ach-clearing-gateway
+    display_name: ACH / FedNow Clearing Gateway
+    description: High-risk payment clearing gateway for session management and exception queue release.
+    category: clearing_gateway
+    risk_tier: high
+    required_scopes:
+      - backoffice:clearing:execute
+    endpoint:
+      protocol: https
+      host: clearing-gw.payments.internal
+      port: 8443
+      base_path: /clearing/v1
+      tls_verify: true
+    secret_ref:
+      engine: kv-v2
+      mount: secret
+      path: backoffice/clearing/ach-gateway-mtls
+      expected_fields:
+        - client_cert_pem
+        - client_key_pem
+        - api_key
+    allowed_actions:
+      - name: get_gateway_health
+        description: Check clearing window connectivity and queue depth (no funds movement).
+        handler: clearing_gateway.get_gateway_health
+        param_schema_id: clearing_gateway.get_gateway_health.v1
+        read_only: true
+      - name: release_held_batch
+        description: Release a compliance-cleared payment batch held in the exception queue.
+        handler: clearing_gateway.release_held_batch
+        param_schema_id: clearing_gateway.release_held_batch.v1
+        read_only: false

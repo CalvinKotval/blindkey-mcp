@@ -1,0 +1,32 @@
+version: "1.0"
+change_ticket:
+  patterns:
+    - "^CHG\\d{7}$"
+    - "^INC\\d{7}$"
+    - "^[A-Z]{2,10}-\\d{1,6}$"
+  required_for_tiers:
+    - medium
+    - high
+
+approval:
+  required_for_tiers:
+    - high
+  ttl_seconds: 900
+  enforce_sod: true
+  require_params_for_mutating: true
+
+roles:
+  backoffice-readonly:
+    - backoffice:directory:read
+  backoffice-ops:
+    - backoffice:directory:read
+    - backoffice:recon:operate
+    - backoffice:ledger:query
+  clearing-operator:
+    - backoffice:directory:read
+    - backoffice:clearing:execute
+  platform-admin:
+    - backoffice:directory:read
+    - backoffice:recon:operate
+    - backoffice:ledger:query
+    - backoffice:clearing:execute
